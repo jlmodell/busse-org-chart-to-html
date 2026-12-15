@@ -1,0 +1,210 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{.C.Title}}</title>
+<style>
+  :root { --side: 300px; --bar: 52px; --accent: #156082; --ink: #1d2733; --muted: #667085; --line: #e4e7ec; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; font-family: "Segoe UI", system-ui, -apple-system, Arial, sans-serif; color: var(--ink); }
+  header { position: fixed; inset: 0 0 auto 0; height: var(--bar); display: flex; align-items: center; gap: 12px;
+           padding: 0 14px; background: #fff; border-bottom: 1px solid var(--line); z-index: 20; }
+  header h1 { font-size: 16px; margin: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; flex: 1; }
+  header .meta { font-size: 12px; color: var(--muted); white-space: nowrap; }
+  .btn { border: 1px solid var(--line); background: #fff; border-radius: 6px; height: 32px; min-width: 32px; padding: 0 10px;
+         font: inherit; font-size: 14px; cursor: pointer; color: var(--ink); }
+  .btn:hover { background: #f2f4f7; }
+  .zoom { display: flex; align-items: center; gap: 4px; }
+  .zoom span { font-size: 12px; color: var(--muted); width: 44px; text-align: center; }
+  aside { position: fixed; top: var(--bar); bottom: 0; left: 0; width: var(--side); border-right: 1px solid var(--line);
+          background: #fbfcfd; display: flex; flex-direction: column; z-index: 15; transition: transform .2s; }
+  body.noside aside { transform: translateX(-100%); }
+  .search { padding: 12px; border-bottom: 1px solid var(--line); }
+  .search input { width: 100%; height: 36px; border: 1px solid #d0d5dd; border-radius: 8px; padding: 0 10px; font: inherit; font-size: 14px; }
+  .search input:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
+  .search .count { font-size: 12px; color: var(--muted); margin-top: 6px; }
+  .list { overflow-y: auto; flex: 1; padding: 4px 0 16px; }
+  .list h2 { font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin: 14px 14px 4px; }
+  .item { display: flex; align-items: center; gap: 8px; padding: 6px 14px; cursor: pointer; font-size: 13px; }
+  .item:hover { background: #eef4f8; }
+  .item .name { flex: 1; min-width: 0; }
+  .item .code { font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .item a { color: var(--accent); text-decoration: none; font-size: 12px; white-space: nowrap; }
+  .item a:hover { text-decoration: underline; }
+  .item .none { font-size: 11px; color: #b42318; white-space: nowrap; }
+  .item.hidden, .list h2.hidden { display: none; }
+  main { position: fixed; top: var(--bar); bottom: 0; left: var(--side); right: 0; overflow: auto; background: #f6f7f9; cursor: grab; transition: left .2s; }
+  body.noside main { left: 0; }
+  main.dragging { cursor: grabbing; user-select: none; }
+  #sizer { position: relative; margin: 24px; }
+  #canvas { position: absolute; left: 0; top: 0; transform-origin: 0 0; background: #fff; box-shadow: 0 1px 4px rgba(16,24,40,.12); }
+  .fill { position: absolute; z-index: 1; }
+  svg.lines { position: absolute; left: 0; top: 0; z-index: 2; pointer-events: none; overflow: visible; }
+  .cell { position: absolute; z-index: 3; display: flex; padding: 2px 4px; white-space: pre-wrap; overflow: hidden;
+          line-height: 1.2; font-family: Calibri, Aptos, "Segoe UI", Arial, sans-serif; color: #000; text-decoration: none; }
+  a.cell { cursor: pointer; }
+  a.cell:hover { outline: 3px solid var(--accent); outline-offset: 1px; z-index: 5; filter: brightness(1.04); }
+  a.cell:hover::after { content: "\2197"; position: absolute; top: 2px; right: 4px; font-size: 12px; color: var(--accent); font-weight: 700; }
+  .searching .cell.pos:not(.hit) { opacity: .28; }
+  .cell.hit { outline: 3px solid #f79009; outline-offset: 1px; z-index: 4; }
+  .cell.flash { animation: flash 1.6s ease-out; z-index: 6; }
+  @keyframes flash { 0%, 40% { outline: 5px solid #f79009; outline-offset: 3px; } 100% { outline: 0 solid transparent; } }
+  .warn { font-size: 12px; color: #b42318; padding: 8px 14px; border-top: 1px solid var(--line); }
+  footer { font-size: 11px; color: var(--muted); padding: 8px 14px; border-top: 1px solid var(--line); }
+  @media (max-width: 800px) { :root { --side: 260px; } header .meta { display: none; } }
+  @media print { header, aside { display: none; } main { position: static; overflow: visible; } #sizer { margin: 0; } }
+</style>
+</head>
+<body>
+<header>
+  <button class="btn" id="toggle" title="Show or hide the position list">&#9776;</button>
+  <h1>{{.C.Title}}</h1>
+  <span class="meta">{{.Linked}} job descriptions &middot; updated {{.C.Built}}</span>
+  <div class="zoom">
+    <button class="btn" id="zout" title="Zoom out (-)">&minus;</button>
+    <span id="zval">100%</span>
+    <button class="btn" id="zin" title="Zoom in (+)">+</button>
+    <button class="btn" id="zfit" title="Fit to width (0)">Fit</button>
+  </div>
+</header>
+
+<aside>
+  <div class="search">
+    <input id="q" type="search" placeholder="Search title or code (press / )" autocomplete="off">
+    <div class="count" id="count"></div>
+  </div>
+  <div class="list" id="list">
+    {{range .Groups}}
+    <h2>{{.Name}}</h2>
+    {{range .Items}}
+    <div class="item" data-id="{{.ID}}" data-q="{{lower (oneLine .Text)}}">
+      <span class="name">{{title .}}</span>
+      <span class="code">{{.Code}}</span>
+      {{if .Link}}<a href="{{.Link}}" target="_blank" rel="noopener" title="Open job description in a new tab">Open &#8599;</a>{{else}}<span class="none" title="No job description link">no JD</span>{{end}}
+    </div>
+    {{end}}
+    {{end}}
+  </div>
+  <footer>Generated from {{.C.Source}} &middot; sheet &ldquo;{{.C.Sheet}}&rdquo; &middot; orgchart2html {{.C.Version}}</footer>
+</aside>
+
+<main id="view">
+  <div id="sizer">
+    <div id="canvas" style="width:{{px .C.Width}}px;height:{{px .C.Height}}px">
+      {{range .C.Fills}}<div class="fill" style="{{fillCSS .}}"></div>
+      {{end}}
+      <svg class="lines" width="{{px .C.Width}}" height="{{px .C.Height}}" viewBox="0 0 {{px .C.Width}} {{px .C.Height}}">
+        <defs><marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="context-stroke"/></marker></defs>
+        {{range .C.Lines}}<line x1="{{px .X1}}" y1="{{px .Y1}}" x2="{{px .X2}}" y2="{{px .Y2}}" stroke="{{.Color}}" stroke-width="{{px .Width}}" stroke-linecap="square"{{if .Dashed}} stroke-dasharray="6 4"{{end}}{{if .ArrowStart}} marker-start="url(#arrow)"{{end}}{{if .ArrowEnd}} marker-end="url(#arrow)"{{end}}/>
+        {{end}}
+      </svg>
+      {{range .C.Boxes}}{{if .Link}}<a class="cell{{if .IsPos}} pos{{end}}" id="{{.ID}}" href="{{.Link}}" target="_blank" rel="noopener" title="Open job description: {{oneLine .Text}}" data-q="{{lower (oneLine .Text)}}" style="{{boxCSS .}}">{{.Text}}</a>{{else}}<div class="cell{{if .IsPos}} pos{{end}}" id="{{.ID}}" data-q="{{lower (oneLine .Text)}}" style="{{boxCSS .}}">{{.Text}}</div>{{end}}
+      {{end}}
+    </div>
+  </div>
+</main>
+
+<script>
+(function () {
+  var W = {{.C.Width}}, H = {{.C.Height}}, z = 1;
+  var view = document.getElementById('view'), sizer = document.getElementById('sizer'),
+      canvas = document.getElementById('canvas'), zval = document.getElementById('zval');
+
+  function apply(keepCenter) {
+    var cx = (view.scrollLeft + view.clientWidth / 2) / (sizer.offsetWidth || 1),
+        cy = (view.scrollTop + view.clientHeight / 2) / (sizer.offsetHeight || 1);
+    canvas.style.transform = 'scale(' + z + ')';
+    sizer.style.width = (W * z) + 'px';
+    sizer.style.height = (H * z) + 'px';
+    zval.textContent = Math.round(z * 100) + '%';
+    if (keepCenter) {
+      view.scrollLeft = cx * sizer.offsetWidth - view.clientWidth / 2;
+      view.scrollTop = cy * sizer.offsetHeight - view.clientHeight / 2;
+    }
+  }
+  function setZoom(nz) { z = Math.min(3, Math.max(0.15, nz)); apply(true); }
+  function fit() { z = Math.max(0.15, Math.min(1.5, (view.clientWidth - 48) / W)); apply(false); view.scrollTo(0, 0); }
+
+  document.getElementById('zin').onclick = function () { setZoom(z * 1.2); };
+  document.getElementById('zout').onclick = function () { setZoom(z / 1.2); };
+  document.getElementById('zfit').onclick = fit;
+  document.getElementById('toggle').onclick = function () {
+    document.body.classList.toggle('noside');
+    try { localStorage.setItem('oc-noside', document.body.classList.contains('noside') ? '1' : ''); } catch (e) {}
+  };
+  try { if (localStorage.getItem('oc-noside')) document.body.classList.add('noside'); } catch (e) {}
+  if (window.innerWidth < 700) document.body.classList.add('noside');
+
+  view.addEventListener('wheel', function (e) {
+    if (!e.ctrlKey) return;
+    e.preventDefault();
+    setZoom(z * (e.deltaY < 0 ? 1.1 : 1 / 1.1));
+  }, { passive: false });
+
+  // drag to pan
+  var drag = null;
+  view.addEventListener('mousedown', function (e) {
+    if (e.button !== 0 || e.target.closest('a')) return;
+    drag = { x: e.clientX, y: e.clientY, l: view.scrollLeft, t: view.scrollTop };
+    view.classList.add('dragging');
+  });
+  window.addEventListener('mousemove', function (e) {
+    if (!drag) return;
+    view.scrollLeft = drag.l - (e.clientX - drag.x);
+    view.scrollTop = drag.t - (e.clientY - drag.y);
+  });
+  window.addEventListener('mouseup', function () { drag = null; view.classList.remove('dragging'); });
+
+  // jump to a box
+  function show(id) {
+    var el = document.getElementById(id);
+    if (!el) return;
+    var x = (el.offsetLeft + el.offsetWidth / 2) * z + 24, y = (el.offsetTop + el.offsetHeight / 2) * z + 24;
+    view.scrollTo({ left: x - view.clientWidth / 2, top: y - view.clientHeight / 2, behavior: 'smooth' });
+    el.classList.remove('flash'); void el.offsetWidth; el.classList.add('flash');
+    if (window.innerWidth < 700) document.body.classList.add('noside');
+  }
+  document.getElementById('list').addEventListener('click', function (e) {
+    if (e.target.closest('a')) return;
+    var it = e.target.closest('.item');
+    if (it) show(it.dataset.id);
+  });
+
+  // search
+  var q = document.getElementById('q'), count = document.getElementById('count');
+  var items = Array.prototype.slice.call(document.querySelectorAll('.item'));
+  var cells = Array.prototype.slice.call(document.querySelectorAll('.cell.pos'));
+  var heads = Array.prototype.slice.call(document.querySelectorAll('.list h2'));
+  function search() {
+    var s = q.value.trim().toLowerCase(), n = 0;
+    canvas.classList.toggle('searching', !!s);
+    cells.forEach(function (c) { c.classList.toggle('hit', !!s && c.dataset.q.indexOf(s) >= 0); });
+    items.forEach(function (it) { var m = !s || it.dataset.q.indexOf(s) >= 0; it.classList.toggle('hidden', !m); if (m) n++; });
+    heads.forEach(function (h) {
+      var el = h.nextElementSibling, any = false;
+      while (el && el.tagName !== 'H2') { if (!el.classList.contains('hidden')) any = true; el = el.nextElementSibling; }
+      h.classList.toggle('hidden', !any);
+    });
+    count.textContent = s ? (n + ' match' + (n === 1 ? '' : 'es') + (n ? ' — Enter to jump' : '')) : items.length + ' positions';
+  }
+  q.addEventListener('input', search);
+  q.addEventListener('keydown', function (e) {
+    if (e.key === 'Enter') { var f = items.filter(function (i) { return !i.classList.contains('hidden'); })[0]; if (f) show(f.dataset.id); }
+    if (e.key === 'Escape') { q.value = ''; search(); }
+  });
+  document.addEventListener('keydown', function (e) {
+    if (e.target === q) return;
+    if (e.key === '/') { e.preventDefault(); document.body.classList.remove('noside'); q.focus(); }
+    else if (e.key === '+' || e.key === '=') setZoom(z * 1.2);
+    else if (e.key === '-') setZoom(z / 1.2);
+    else if (e.key === '0') fit();
+  });
+
+  search();
+  fit();
+  window.addEventListener('resize', function () { apply(true); });
+})();
+</script>
+</body>
+</html>

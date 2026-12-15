@@ -1,0 +1,60 @@
+# Busse org chart to HTML
+
+`orgchart2html.exe` turns the Excel organizational chart into one self-contained HTML page. Job description links in the page open in a new tab.
+
+The page redraws the sheet as it looks in Excel: boxes, tier bands, colors and the connector lines. It adds:
+
+- a position list grouped by tier, with an **Open ↗** link for each job description
+- search by title or job code (press `/`), which highlights matching boxes
+- zoom (`+`, `-`, `0` to fit, or Ctrl + mouse wheel) and drag to pan
+- clicking a position in the list jumps to its box
+
+## Use
+
+1. Download `orgchart2html.exe` from the [latest release](../../releases/latest).
+2. Drag the org chart `.xlsx` onto `orgchart2html.exe`.
+3. The `.html` file is written next to the `.xlsx` and opens in your browser.
+
+Windows SmartScreen may warn about an unsigned program the first time. Choose **More info → Run anyway**.
+
+## Links
+
+Boxes whose text ends in a job code, such as `(QA16)`, link to `<base><CODE>.pdf`. The default base is `http://128.1.1.64:8090/`, the Web Station site that serves the `CODE.pdf` copies of the controlled job descriptions.
+
+When the server can be reached, each link is checked first. Positions without a PDF get no link, are marked "no JD" in the list, and are reported in the console. Off the network the check is skipped and every link is kept.
+
+## Command line
+
+```
+orgchart2html [flags] chart.xlsx
+
+  -sheet NAME     worksheet to convert (default: the first sheet)
+  -o PATH         output file (default: chart.html next to the .xlsx)
+  -base URL       job description URL base (default http://128.1.1.64:8090/)
+  -keep-links     use the hyperlinks stored in the workbook instead of -base
+  -verify=false   don't check links against the server
+  -no-open        don't open the result in the browser
+  -no-pause       don't wait for Enter after an error
+  -version        print the version
+```
+
+Example, using the hostname instead of the IP:
+
+```
+orgchart2html -base https://jd.bhd-ny.com/ "Busse_Organizational_Chart_2027.xlsx"
+```
+
+## Layout rules the tool relies on
+
+- Each position is one cell (or merged range) whose text ends in `(CODE)`.
+- Rows whose label starts with `Tier` name the groups in the position list.
+- Reporting lines are straight connector shapes drawn on the sheet.
+- The page title is the first wide text cell without a job code, i.e. the merged title row.
+
+## Releases
+
+Push a tag such as `v1.0.1`, or run the **release** workflow by hand with a tag name. GitHub Actions builds the Windows executable and attaches it to the release.
+
+```
+git tag v1.0.1 && git push origin v1.0.1
+```
