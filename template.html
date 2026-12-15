@@ -66,6 +66,7 @@
     <span id="zval">100%</span>
     <button class="btn" id="zin" title="Zoom in (+)">+</button>
     <button class="btn" id="zfit" title="Fit to width (0)">Fit</button>
+    <button class="btn" id="zhome" title="Back to the starting view (Home)">Reset</button>
   </div>
 </header>
 
@@ -124,11 +125,20 @@
     }
   }
   function setZoom(nz) { z = Math.min(3, Math.max(0.15, nz)); apply(true); }
-  function fit() { z = Math.max(0.15, Math.min(1.5, (view.clientWidth - 48) / W)); apply(false); view.scrollTo(0, 0); }
+  function fitWidth() { return Math.max(0.15, Math.min(1.5, (view.clientWidth - 48) / W)); }
+  function fit() { z = fitWidth(); apply(false); view.scrollTo(0, 0); }
+  // opening view: readable size, top of the chart, centered on the president's box
+  function home() {
+    z = Math.max(fitWidth(), 0.7);
+    apply(false);
+    var top = document.querySelector('.cell.pos'), cx = top ? top.offsetLeft + top.offsetWidth / 2 : W / 2;
+    view.scrollTo(cx * z + 24 - view.clientWidth / 2, 0);
+  }
 
   document.getElementById('zin').onclick = function () { setZoom(z * 1.2); };
   document.getElementById('zout').onclick = function () { setZoom(z / 1.2); };
   document.getElementById('zfit').onclick = fit;
+  document.getElementById('zhome').onclick = home;
   document.getElementById('toggle').onclick = function () {
     document.body.classList.toggle('noside');
     try { localStorage.setItem('oc-noside', document.body.classList.contains('noside') ? '1' : ''); } catch (e) {}
@@ -136,10 +146,19 @@
   try { if (localStorage.getItem('oc-noside')) document.body.classList.add('noside'); } catch (e) {}
   if (window.innerWidth < 700) document.body.classList.add('noside');
 
+  // mouse wheel zooms around the pointer; drag to pan
+  function zoomAt(nz, clientX, clientY) {
+    nz = Math.min(3, Math.max(0.15, nz));
+    var r = view.getBoundingClientRect(), px = clientX - r.left, py = clientY - r.top;
+    var cx = (view.scrollLeft + px - 24) / z, cy = (view.scrollTop + py - 24) / z;
+    z = nz; apply(false);
+    view.scrollLeft = cx * z + 24 - px;
+    view.scrollTop = cy * z + 24 - py;
+  }
   view.addEventListener('wheel', function (e) {
-    if (!e.ctrlKey) return;
     e.preventDefault();
-    setZoom(z * (e.deltaY < 0 ? 1.1 : 1 / 1.1));
+    var d = e.deltaMode === 1 ? e.deltaY * 33 : e.deltaY;
+    zoomAt(z * Math.exp(-d * 0.0015), e.clientX, e.clientY);
   }, { passive: false });
 
   // drag to pan
@@ -199,10 +218,11 @@
     else if (e.key === '+' || e.key === '=') setZoom(z * 1.2);
     else if (e.key === '-') setZoom(z / 1.2);
     else if (e.key === '0') fit();
+    else if (e.key === 'Home') home();
   });
 
   search();
-  fit();
+  home();
   window.addEventListener('resize', function () { apply(true); });
 })();
 </script>

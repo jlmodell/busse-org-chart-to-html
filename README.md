@@ -6,7 +6,7 @@ The page redraws the sheet as it looks in Excel: boxes, tier bands, colors and t
 
 - a position list grouped by tier, with an **Open ↗** link for each job description
 - search by title or job code (press `/`), which highlights matching boxes
-- zoom (`+`, `-`, `0` to fit, or Ctrl + mouse wheel) and drag to pan
+- mouse wheel zooms in and out around the pointer, drag to pan; `+`, `-`, `0` (fit) and Home (starting view) work too
 - clicking a position in the list jumps to its box
 
 ## Use
