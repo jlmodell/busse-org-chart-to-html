@@ -288,27 +288,29 @@ func employeeView(ch *chart, emps []employee) (view, []employee, map[string][]em
 			stacks = append(stacks, stack{i, top, top + empTop + float64(c)*(empH+empGap)})
 		}
 	}
+	// Everything that needs horizontal room: every box (position boxes at
+	// least empW wide) and every employee stack (empW wide).
+	type elem struct{ cx, hw, top, bottom, left, right float64 } // left/right: the underlying box's original edges
+	var elems []elem
+	for _, o := range moved {
+		w := o.W
+		if o.IsPos {
+			w = max(w, empW)
+		}
+		elems = append(elems, elem{o.X + o.W/2, w / 2, o.Y, o.Y + o.H, o.X, o.X + o.W})
+	}
+	for _, st := range stacks {
+		o := moved[st.i]
+		elems = append(elems, elem{o.X + o.W/2, empW / 2, st.top, st.bottom, o.X, o.X + o.W})
+	}
 	type need struct{ a, b, cut, dist float64 } // x b must end up >= dist right of x a; space goes in at cut
 	var needs []need
-	for _, st := range stacks {
-		bi := moved[st.i]
-		cx := bi.X + bi.W/2
-		for j, o := range moved {
-			if j == st.i || o.Y >= st.bottom || o.Y+o.H <= st.top {
-				continue
+	for _, ea := range elems {
+		for _, eb := range elems {
+			if eb.top >= ea.bottom || eb.bottom <= ea.top || eb.left < ea.right-0.5 {
+				continue // not side by side, or eb is not to the right of ea
 			}
-			if o.X >= bi.X+bi.W-0.5 { // box to the right
-				needs = append(needs, need{cx, o.X, (bi.X + bi.W + o.X) / 2, empW/2 + 4})
-			} else if o.X+o.W <= bi.X+0.5 { // box to the left
-				needs = append(needs, need{o.X + o.W, cx, (o.X + o.W + bi.X) / 2, empW/2 + 4})
-			}
-		}
-		for _, ot := range stacks {
-			bj := moved[ot.i]
-			if ot.i == st.i || ot.top >= st.bottom || ot.bottom <= st.top || bj.X < bi.X+bi.W-0.5 {
-				continue
-			}
-			needs = append(needs, need{cx, bj.X + bj.W/2, (bi.X + bi.W + bj.X) / 2, empW + 6})
+			needs = append(needs, need{ea.cx, eb.cx, (ea.right + eb.left) / 2, ea.hw + eb.hw + 6})
 		}
 	}
 	hextra := map[float64]float64{}
@@ -348,7 +350,12 @@ func employeeView(ch *chart, emps []employee) (view, []employee, map[string][]em
 		v.Lines[k] = l
 	}
 	for k := range moved {
-		moved[k] = hRect(moved[k])
+		r := hRect(moved[k])
+		if r.IsPos && r.W < empW { // position boxes are at least empW wide
+			r.X -= (empW - r.W) / 2
+			r.W = empW
+		}
+		moved[k] = r
 	}
 	v.Width = ch.Width + hshift(ch.Width+1, true)
 	n := 0

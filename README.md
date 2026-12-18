@@ -23,7 +23,7 @@ Drag the org chart `.xlsx` and the employee list `.csv` onto the .exe together, 
 
 - Employees are matched to positions by the **Title Code** column (column D if there is no such header).
 - A second title code column (e.g. `title code 2`) puts the person under that position too, after the people who hold it as their main role, in *italics* marked **2nd**. `N/A`, blank, or the same code as the first is ignored. Hovering a name shows both roles.
-- In the Employees view each position box has its people stacked under it, sorted by last name, in 175 px boxes that carry the tier's color. Everything below moves down to make room; where neighbouring columns are too close for 175 px stacks, the columns are spread apart. Reporting lines and tier bands stretch to match. The Positions view keeps the exact Excel layout.
+- In the Employees view each position box has its people stacked under it, sorted by last name, in 175 px boxes that carry the tier's color, and every position box is at least 175 px wide. Everything below moves down to make room; where neighbouring columns are too close for 175 px stacks, the columns are spread apart. Reporting lines and tier bands stretch to match. The Positions view keeps the exact Excel layout.
 - A position with nobody listed shows a dashed **Vacant** box.
 - Employees whose code is not on the chart are listed under **Not on the chart** in the side list and reported in the console.
 - Search finds employees by name in both views.
