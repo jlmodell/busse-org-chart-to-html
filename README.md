@@ -22,6 +22,7 @@ Windows SmartScreen may warn about an unsigned program the first time. Choose **
 Drag the org chart `.xlsx` and the employee list `.csv` onto the .exe together, or use `-employees list.csv`. The page then gets a **Positions | Employees** switch.
 
 - Employees are matched to positions by the **Title Code** column (column D if there is no such header).
+- A second title code column (e.g. `title code 2`) puts the person under that position too, after the people who hold it as their main role, in *italics* marked **2nd**. `N/A`, blank, or the same code as the first is ignored. Hovering a name shows both roles.
 - In the Employees view each position box has its people stacked under it, sorted by last name, in boxes that carry the tier's color. Everything below moves down to make room, and the reporting lines stretch to match.
 - A position with nobody listed shows a dashed **Vacant** box.
 - Employees whose code is not on the chart are listed under **Not on the chart** in the side list and reported in the console.

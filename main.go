@@ -117,21 +117,22 @@ type box struct {
 }
 
 type chart struct {
-	Title    string
-	Sheet    string
-	Source   string
-	Width    float64
-	Height   float64
-	Fills    []box // styled empty cells (bands, backgrounds)
-	Boxes    []box // cells with text
-	Lines    []renderedLine
-	Built    string
-	Version  string
-	Warnings []string
-	Views    []view
-	Unplaced []employee
-	ByCode   map[string][]employee
-	EmpCount int
+	Title       string
+	Sheet       string
+	Source      string
+	Width       float64
+	Height      float64
+	Fills       []box // styled empty cells (bands, backgrounds)
+	Boxes       []box // cells with text
+	Lines       []renderedLine
+	Built       string
+	Version     string
+	Warnings    []string
+	Views       []view
+	Unplaced    []employee
+	ByCode      map[string][]employee
+	EmpCount    int
+	SecondCount int
 }
 
 type renderedLine struct {
@@ -478,8 +479,17 @@ func convert(in, outPath string, opts options) (string, []string, error) {
 		ev, unplaced, byCode := employeeView(ch, emps)
 		ch.Views = append(ch.Views, ev)
 		ch.Unplaced, ch.ByCode, ch.EmpCount = unplaced, byCode, len(emps)
+		for _, e := range emps {
+			if e.Code2 != "" {
+				ch.SecondCount++
+			}
+		}
 		for _, e := range unplaced {
-			warnings = append(warnings, fmt.Sprintf("employee %s has title code %q, which is not on the chart", e.Name(), e.Code))
+			which := "title code"
+			if e.Secondary {
+				which = "second title code"
+			}
+			warnings = append(warnings, fmt.Sprintf("employee %s has %s %q, which is not on the chart", e.Name(), which, e.Code))
 		}
 	}
 	ch.Warnings = warnings

@@ -49,6 +49,12 @@
   .cell.emp { z-index: 3; align-items: center; justify-content: flex-start; padding: 0 6px; background: #fff; border: 1px solid #9aa8b8;
               border-left: 4px solid #9aa8b8; border-radius: 3px; font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
               display: block; line-height: 18px; box-shadow: 0 1px 1px rgba(16,24,40,.06); }
+  .cell.emp.second { font-style: italic; border-left-style: dashed; background: #fcfcfd; color: #344054; }
+  .cell.emp.second::after { content: "2nd"; position: absolute; right: 4px; top: 0; font-size: 9px; font-style: normal; color: #98a2b3; }
+  .cell.emp.second { padding-right: 24px; }
+  .item .people .sec { color: #98a2b3; }
+  .legend { font-size: 11px; color: var(--muted); padding: 0 14px 6px; display: none; }
+  body.view-emp .legend { display: block; }
   .cell.emp.vacant { color: #98a2b3; font-style: italic; border-style: dashed; background: #fafbfc; }
   .views { display: flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
   .views button { border: 0; background: #fff; height: 32px; padding: 0 12px; font: inherit; font-size: 13px; cursor: pointer; color: var(--muted); }
@@ -71,7 +77,7 @@
 <header>
   <button class="btn" id="toggle" title="Show or hide the position list">&#9776;</button>
   <h1>{{.C.Title}}</h1>
-  <span class="meta">{{.Linked}} job descriptions{{if .HasEmp}} &middot; {{.C.EmpCount}} employees{{end}} &middot; updated {{.C.Built}}</span>
+  <span class="meta">{{.Linked}} job descriptions{{if .HasEmp}} &middot; {{.C.EmpCount}} employees{{if .C.SecondCount}} ({{.C.SecondCount}} with a 2nd role){{end}}{{end}} &middot; updated {{.C.Built}}</span>
   {{if .HasEmp}}<div class="views" id="views">{{range .C.Views}}<button data-view="{{.Key}}">{{.Label}}</button>{{end}}</div>{{end}}
   <div class="zoom">
     <button class="btn" id="zout" title="Zoom out (-)">&minus;</button>
@@ -87,6 +93,7 @@
     <input id="q" type="search" placeholder="Search title or code (press / )" autocomplete="off">
     <div class="count" id="count"></div>
   </div>
+  {{if .HasEmp}}<div class="legend"><i>Italic</i> names marked 2nd hold that position as a second role.</div>{{end}}
   <div class="list" id="list">
     {{range .Groups}}
     <h2>{{.Name}}</h2>
@@ -95,7 +102,7 @@
       <span class="name">{{title .}}</span>
       <span class="code">{{.Code}}</span>
       {{if .Link}}<a href="{{.Link}}" target="_blank" rel="noopener" title="Open job description in a new tab">Open &#8599;</a>{{else}}<span class="none" title="No job description link">no JD</span>{{end}}
-      {{if $.HasEmp}}<div class="people">{{if .People}}{{range $i, $p := .People}}{{if $i}}, {{end}}{{$p.Name}}{{end}}{{else}}<span class="vac">Vacant</span>{{end}}</div>{{end}}
+      {{if $.HasEmp}}<div class="people">{{if .People}}{{range $i, $p := .People}}{{if $i}}, {{end}}{{if $p.Secondary}}<i class="sec">{{$p.Label}}</i>{{else}}{{$p.Name}}{{end}}{{end}}{{else}}<span class="vac">Vacant</span>{{end}}</div>{{end}}
     </div>
     {{end}}
     {{end}}
@@ -119,7 +126,7 @@
       </svg>
       {{range $v.Boxes}}{{if .Link}}<a class="cell{{if .IsPos}} pos{{end}}" id="{{.ID}}" href="{{.Link}}" target="_blank" rel="noopener" title="Open job description: {{oneLine .Text}}" data-q="{{lower (oneLine .Text)}}" style="{{boxCSS .}}">{{.Text}}</a>{{else}}<div class="cell{{if .IsPos}} pos{{end}}" id="{{.ID}}" data-q="{{lower (oneLine .Text)}}" style="{{boxCSS .}}">{{.Text}}</div>{{end}}
       {{end}}
-      {{range $v.Emps}}<div class="cell emp{{if .Vacant}} vacant{{else}} pos{{end}}" id="{{.ID}}" title="{{.Tip}}" data-q="{{.Q}}" style="{{empCSS .}}">{{.Name}}</div>
+      {{range $v.Emps}}<div class="cell emp{{if .Vacant}} vacant{{else}} pos{{end}}{{if .Second}} second{{end}}" id="{{.ID}}" title="{{.Tip}}" data-q="{{.Q}}" style="{{empCSS .}}">{{.Name}}</div>
       {{end}}
     </div>
     {{end}}

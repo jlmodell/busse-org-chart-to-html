@@ -12,6 +12,22 @@ import (
 
 type employee struct {
 	ID, First, Last, Code, Title, Dept string
+	// a second position the person also holds ("title code 2"); for an entry
+	// placed under that second position, Code/Title and Code2/Title2 are swapped
+	Code2, Title2 string
+	Secondary     bool
+}
+
+func (e employee) Label() string {
+	if e.Secondary {
+		return e.Name() + " (2nd)"
+	}
+	return e.Name()
+}
+
+func validCode(c string) bool {
+	c = strings.ToUpper(strings.TrimSpace(c))
+	return c != "" && c != "N/A" && c != "NA" && c != "NONE" && c != "-"
 }
 
 func (e employee) Name() string {
@@ -61,23 +77,33 @@ func readEmployees(path string) ([]employee, error) {
 	if len(rows) < 2 {
 		return nil, fmt.Errorf("%s has no employee rows", path)
 	}
-	col := map[string]int{"id": -1, "last": -1, "first": -1, "code": 3, "title": -1, "dept": -1}
-	for i, h := range rows[0] {
-		h = strings.ToLower(strings.TrimSpace(h))
-		switch {
-		case strings.Contains(h, "title code") || h == "code" || h == "job code":
-			col["code"] = i
-		case strings.HasPrefix(h, "id"):
-			col["id"] = i
-		case strings.Contains(h, "last"):
-			col["last"] = i
-		case strings.Contains(h, "first"):
-			col["first"] = i
-		case h == "title" || h == "job title":
-			col["title"] = i
-		case strings.HasPrefix(h, "dep"):
-			col["dept"] = i
+	col := map[string]int{"id": -1, "last": -1, "first": -1, "code": -1, "code2": -1, "title": -1, "title2": -1, "dept": -1}
+	set := func(k, k2 string, i int) {
+		if col[k] < 0 {
+			col[k] = i
+		} else if k2 != "" && col[k2] < 0 {
+			col[k2] = i
 		}
+	}
+	for i, h := range rows[0] {
+		h = strings.ToLower(strings.TrimSpace(strings.ReplaceAll(h, "_", " ")))
+		switch {
+		case strings.Contains(h, "code"):
+			set("code", "code2", i)
+		case strings.Contains(h, "title"):
+			set("title", "title2", i)
+		case h == "id" || strings.HasPrefix(h, "id") || strings.HasSuffix(h, " id") || strings.Contains(h, "id#"):
+			set("id", "", i)
+		case strings.Contains(h, "last"):
+			set("last", "", i)
+		case strings.Contains(h, "first"):
+			set("first", "", i)
+		case strings.HasPrefix(h, "dep"):
+			set("dept", "", i)
+		}
+	}
+	if col["code"] < 0 {
+		col["code"] = 3 // column D
 	}
 	get := func(row []string, k string) string {
 		i := col[k]
@@ -92,6 +118,12 @@ func readEmployees(path string) ([]employee, error) {
 			ID: get(row, "id"), First: get(row, "first"), Last: get(row, "last"),
 			Code:  strings.ToUpper(strings.ReplaceAll(get(row, "code"), " ", "")),
 			Title: oneLine(get(row, "title")), Dept: get(row, "dept"),
+		}
+		if c2 := strings.ToUpper(strings.ReplaceAll(get(row, "code2"), " ", "")); validCode(c2) && c2 != e.Code {
+			e.Code2 = c2
+			if t2 := oneLine(get(row, "title2")); validCode(t2) {
+				e.Title2 = t2
+			}
 		}
 		if e.Name() == "" {
 			continue
@@ -117,6 +149,7 @@ type empBox struct {
 	Tip        string
 	Accent     string
 	Vacant     bool
+	Second     bool
 	ID         string
 	Q          string
 }
@@ -138,9 +171,18 @@ func employeeView(ch *chart, emps []employee) (view, []employee, map[string][]em
 	byCode := map[string][]employee{}
 	for _, e := range emps {
 		byCode[e.Code] = append(byCode[e.Code], e)
+		if e.Code2 != "" {
+			s := e
+			s.Secondary = true
+			s.Code, s.Title, s.Code2, s.Title2 = e.Code2, e.Title2, e.Code, e.Title
+			byCode[s.Code] = append(byCode[s.Code], s)
+		}
 	}
 	for _, list := range byCode {
-		sort.Slice(list, func(i, j int) bool {
+		sort.SliceStable(list, func(i, j int) bool {
+			if list[i].Secondary != list[j].Secondary {
+				return !list[i].Secondary // people holding it as their main role first
+			}
 			if list[i].Last != list[j].Last {
 				return strings.ToLower(list[i].Last) < strings.ToLower(list[j].Last)
 			}
@@ -295,10 +337,21 @@ func employeeView(ch *chart, emps []employee) (view, []employee, map[string][]em
 			if e.Title != "" {
 				tip += " " + e.Title
 			}
+			if e.Code2 != "" {
+				if e.Secondary {
+					tip += " (second role; main role " + e.Code2
+				} else {
+					tip += " (also " + e.Code2
+				}
+				if e.Title2 != "" {
+					tip += " " + e.Title2
+				}
+				tip += ")"
+			}
 			if e.Dept != "" {
 				tip += " · Dept " + e.Dept
 			}
-			v.Emps = append(v.Emps, empBox{X: x, Y: y, W: w, H: empH, Name: e.Name(), Tip: tip, Accent: accent, ID: fmt.Sprintf("m%d", n), Q: strings.ToLower(e.Name() + " " + e.Code)})
+			v.Emps = append(v.Emps, empBox{X: x, Y: y, W: w, H: empH, Name: e.Name(), Tip: tip, Accent: accent, Second: e.Secondary, ID: fmt.Sprintf("m%d", n), Q: strings.ToLower(e.Name() + " " + e.Code)})
 			y += empH + empGap
 		}
 	}
