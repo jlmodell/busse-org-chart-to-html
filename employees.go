@@ -140,7 +140,7 @@ const (
 	empGap = 3.0
 	empTop = 10.0  // space between a position box and its first employee
 	empPad = 14.0  // space after the last employee, before whatever is below
-	empMax = 150.0 // widest an employee box may grow
+	empW   = 175.0 // width of every employee box
 )
 
 type empBox struct {
@@ -273,38 +273,84 @@ func employeeView(ch *chart, emps []employee) (view, []employee, map[string][]em
 	for i, b := range ch.Boxes {
 		moved[i] = moveRect(b)
 	}
-	// One width for every employee box on the chart: as wide as possible (up
-	// to empMax) without any stack reaching a neighbouring stack or box.
-	stackSpan := func(i int) (cx, top, bottom float64) {
-		b, nb := ch.Boxes[i], moved[i]
-		top = nb.Y + nb.H
-		return b.X + b.W/2, top, top + empTop + float64(count(i))*(empH+empGap)
+	// Every employee box is empW wide, centred under its position. Where that
+	// would make neighbouring stacks (or a stack and a box) collide, the
+	// Employees view is widened: space is inserted between the two columns and
+	// everything to the right moves over, like the rows above.
+	type stack struct {
+		i           int
+		top, bottom float64
 	}
-	uniform := empMax
+	var stacks []stack
 	for i := range ch.Boxes {
-		if count(i) == 0 {
-			continue
+		if c := count(i); c > 0 {
+			top := moved[i].Y + moved[i].H
+			stacks = append(stacks, stack{i, top, top + empTop + float64(c)*(empH+empGap)})
 		}
-		cx, top, bottom := stackSpan(i)
+	}
+	type need struct{ a, b, cut, dist float64 } // x b must end up >= dist right of x a; space goes in at cut
+	var needs []need
+	for _, st := range stacks {
+		bi := moved[st.i]
+		cx := bi.X + bi.W/2
 		for j, o := range moved {
-			if j == i {
+			if j == st.i || o.Y >= st.bottom || o.Y+o.H <= st.top {
 				continue
 			}
-			// a box beside the stack
-			if o.Y < bottom && o.Y+o.H > top && (o.X >= cx || o.X+o.W <= cx) {
-				gap := min(abs(o.X-cx), abs(o.X+o.W-cx))
-				uniform = min(uniform, 2*(gap-4))
-			}
-			// another stack beside it
-			if count(j) > 0 {
-				cj, tj, bj := stackSpan(j)
-				if tj < bottom && bj > top && cj != cx {
-					uniform = min(uniform, abs(cj-cx)-4)
-				}
+			if o.X >= bi.X+bi.W-0.5 { // box to the right
+				needs = append(needs, need{cx, o.X, (bi.X + bi.W + o.X) / 2, empW/2 + 4})
+			} else if o.X+o.W <= bi.X+0.5 { // box to the left
+				needs = append(needs, need{o.X + o.W, cx, (o.X + o.W + bi.X) / 2, empW/2 + 4})
 			}
 		}
+		for _, ot := range stacks {
+			bj := moved[ot.i]
+			if ot.i == st.i || ot.top >= st.bottom || ot.bottom <= st.top || bj.X < bi.X+bi.W-0.5 {
+				continue
+			}
+			needs = append(needs, need{cx, bj.X + bj.W/2, (bi.X + bi.W + bj.X) / 2, empW + 6})
+		}
 	}
-	uniform = max(uniform, 40)
+	hextra := map[float64]float64{}
+	hshift := func(x float64, incl bool) float64 {
+		s := 0.0
+		for c, e := range hextra {
+			if c < x-0.01 || (incl && c < x+0.01) {
+				s += e
+			}
+		}
+		return s
+	}
+	sort.Slice(needs, func(i, j int) bool { return needs[i].a < needs[j].a })
+	for _, nd := range needs {
+		have := (nd.b + hshift(nd.b, true)) - (nd.a + hshift(nd.a, false))
+		if have < nd.dist {
+			hextra[round1(nd.cut)] += nd.dist - have
+		}
+	}
+	hRect := func(r box) box {
+		l, rt := r.X+hshift(r.X, true), r.X+r.W+hshift(r.X+r.W, false)
+		r.X, r.W = l, rt-l
+		return r
+	}
+	// background cells stretch across inserted space instead of leaving a gap
+	for k, r := range v.Fills {
+		l, rt := r.X+hshift(r.X, false), r.X+r.W+hshift(r.X+r.W, true)
+		r.X, r.W = l, rt-l
+		v.Fills[k] = r
+	}
+	for k, l := range v.Lines {
+		if l.X1 <= l.X2 {
+			l.X1, l.X2 = l.X1+hshift(l.X1, false), l.X2+hshift(l.X2, true)
+		} else {
+			l.X1, l.X2 = l.X1+hshift(l.X1, true), l.X2+hshift(l.X2, false)
+		}
+		v.Lines[k] = l
+	}
+	for k := range moved {
+		moved[k] = hRect(moved[k])
+	}
+	v.Width = ch.Width + hshift(ch.Width+1, true)
 	n := 0
 	for i, b := range ch.Boxes {
 		nb := moved[i]
@@ -314,41 +360,8 @@ func employeeView(ch *chart, emps []employee) (view, []employee, map[string][]em
 		if cnt == 0 {
 			continue
 		}
-		top := nb.Y + nb.H
-		bottom := top + empTop + float64(cnt)*(empH+empGap)
-		left, right := 0.0, ch.Width
-		limit := func(oX, oW, oTop, oBottom float64, share bool) {
-			if oTop >= bottom || oBottom <= top {
-				return
-			}
-			if oX+oW <= b.X+0.5 {
-				if share { // split the gap with a neighbouring stack
-					left = max(left, (oX+oW+b.X)/2+2)
-				} else {
-					left = max(left, oX+oW+4)
-				}
-			}
-			if oX >= b.X+b.W-0.5 {
-				if share {
-					right = min(right, (b.X+b.W+oX)/2-2)
-				} else {
-					right = min(right, oX-4)
-				}
-			}
-		}
-		for j, o := range moved {
-			if j == i {
-				continue
-			}
-			limit(o.X, o.W, o.Y, o.Y+o.H, false)
-			if c := count(j); c > 0 {
-				st := o.Y + o.H
-				limit(o.X, o.W, st, st+empTop+float64(c)*(empH+empGap), true)
-			}
-		}
-		w := uniform
-		x := b.X + (b.W-w)/2
-		_, _ = left, right
+		w := empW
+		x := nb.X + (nb.W-w)/2
 		y := nb.Y + nb.H + empTop
 		accent := b.Style.Fill
 		list := byCode[b.Code]
@@ -385,7 +398,7 @@ func employeeView(ch *chart, emps []employee) (view, []employee, map[string][]em
 		}
 	}
 	v.Height = ch.Height + shift(ch.Height+1)
-	v.EmpWidth = uniform
+	v.EmpWidth = empW
 	return v, unplaced, byCode
 }
 
