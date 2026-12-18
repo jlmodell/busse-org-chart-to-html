@@ -11,9 +11,15 @@ import (
 //go:embed template.html
 var pageTemplate string
 
+type listItem struct {
+	box
+	People []employee
+	Q      string
+}
+
 type tierGroup struct {
 	Name  string
-	Items []box
+	Items []listItem
 }
 
 func renderHTML(w io.Writer, ch *chart) error {
@@ -23,7 +29,21 @@ func renderHTML(w io.Writer, ch *chart) error {
 		"oneLine": oneLine,
 		"px":      func(f float64) string { return fmt.Sprintf("%.1f", f) },
 		"lower":   strings.ToLower,
-		"title": func(b box) string {
+		"empCSS": func(e empBox) template.CSS {
+			s := fmt.Sprintf("left:%.1fpx;top:%.1fpx;width:%.1fpx;height:%.1fpx;", e.X, e.Y, e.W, e.H)
+			if e.Accent != "" {
+				s += "border-left-color:" + e.Accent + ";"
+			}
+			return template.CSS(s)
+		},
+		"title": func(v any) string {
+			var b box
+			switch x := v.(type) {
+			case box:
+				b = x
+			case listItem:
+				b = x.box
+			}
 			t := b.Text
 			if b.IsPos {
 				t = posRE.ReplaceAllString(t, "")
@@ -53,7 +73,14 @@ func renderHTML(w io.Writer, ch *chart) error {
 			idx[name] = i
 			groups = append(groups, tierGroup{Name: name})
 		}
-		groups[i].Items = append(groups[i].Items, b)
+		it := listItem{box: b, Q: strings.ToLower(oneLine(b.Text))}
+		if b.Code != "" && ch.ByCode != nil {
+			it.People = ch.ByCode[b.Code]
+			for _, e := range it.People {
+				it.Q += " " + strings.ToLower(e.Name())
+			}
+		}
+		groups[i].Items = append(groups[i].Items, it)
 	}
 	linked := 0
 	for _, b := range ch.Boxes {
@@ -65,6 +92,7 @@ func renderHTML(w io.Writer, ch *chart) error {
 	return t.Execute(w, map[string]any{
 		"C":      ch,
 		"Groups": groups,
+		"HasEmp": len(ch.Views) > 1,
 		"Linked": linked,
 	})
 }

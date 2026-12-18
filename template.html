@@ -38,7 +38,7 @@
   body.noside main { left: 0; }
   main.dragging { cursor: grabbing; user-select: none; }
   #sizer { position: relative; margin: 24px; }
-  #canvas { position: absolute; left: 0; top: 0; transform-origin: 0 0; background: #fff; box-shadow: 0 1px 4px rgba(16,24,40,.12); }
+  .canvas { position: absolute; left: 0; top: 0; transform-origin: 0 0; background: #fff; box-shadow: 0 1px 4px rgba(16,24,40,.12); }
   .fill { position: absolute; z-index: 1; }
   svg.lines { position: absolute; left: 0; top: 0; z-index: 2; pointer-events: none; overflow: visible; }
   .cell { position: absolute; z-index: 3; display: flex; padding: 2px 4px; white-space: pre-wrap; overflow: hidden;
@@ -46,6 +46,17 @@
   a.cell { cursor: pointer; }
   a.cell:hover { outline: 3px solid var(--accent); outline-offset: 1px; z-index: 5; filter: brightness(1.04); }
   a.cell:hover::after { content: "\2197"; position: absolute; top: 2px; right: 4px; font-size: 12px; color: var(--accent); font-weight: 700; }
+  .cell.emp { z-index: 3; align-items: center; justify-content: flex-start; padding: 0 6px; background: #fff; border: 1px solid #9aa8b8;
+              border-left: 4px solid #9aa8b8; border-radius: 3px; font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+              display: block; line-height: 18px; box-shadow: 0 1px 1px rgba(16,24,40,.06); }
+  .cell.emp.vacant { color: #98a2b3; font-style: italic; border-style: dashed; background: #fafbfc; }
+  .views { display: flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+  .views button { border: 0; background: #fff; height: 32px; padding: 0 12px; font: inherit; font-size: 13px; cursor: pointer; color: var(--muted); }
+  .views button.on { background: var(--accent); color: #fff; }
+  .item .people { display: none; flex-basis: 100%; font-size: 12px; color: var(--muted); padding: 2px 0 2px 10px; }
+  body.view-emp .item { flex-wrap: wrap; }
+  body.view-emp .item .people { display: block; }
+  .item .people .vac { font-style: italic; }
   .searching .cell.pos:not(.hit) { opacity: .28; }
   .cell.hit { outline: 3px solid #f79009; outline-offset: 1px; z-index: 4; }
   .cell.flash { animation: flash 1.6s ease-out; z-index: 6; }
@@ -60,7 +71,8 @@
 <header>
   <button class="btn" id="toggle" title="Show or hide the position list">&#9776;</button>
   <h1>{{.C.Title}}</h1>
-  <span class="meta">{{.Linked}} job descriptions &middot; updated {{.C.Built}}</span>
+  <span class="meta">{{.Linked}} job descriptions{{if .HasEmp}} &middot; {{.C.EmpCount}} employees{{end}} &middot; updated {{.C.Built}}</span>
+  {{if .HasEmp}}<div class="views" id="views">{{range .C.Views}}<button data-view="{{.Key}}">{{.Label}}</button>{{end}}</div>{{end}}
   <div class="zoom">
     <button class="btn" id="zout" title="Zoom out (-)">&minus;</button>
     <span id="zval">100%</span>
@@ -79,38 +91,46 @@
     {{range .Groups}}
     <h2>{{.Name}}</h2>
     {{range .Items}}
-    <div class="item" data-id="{{.ID}}" data-q="{{lower (oneLine .Text)}}">
+    <div class="item" data-id="{{.ID}}" data-q="{{.Q}}">
       <span class="name">{{title .}}</span>
       <span class="code">{{.Code}}</span>
       {{if .Link}}<a href="{{.Link}}" target="_blank" rel="noopener" title="Open job description in a new tab">Open &#8599;</a>{{else}}<span class="none" title="No job description link">no JD</span>{{end}}
+      {{if $.HasEmp}}<div class="people">{{if .People}}{{range $i, $p := .People}}{{if $i}}, {{end}}{{$p.Name}}{{end}}{{else}}<span class="vac">Vacant</span>{{end}}</div>{{end}}
     </div>
     {{end}}
     {{end}}
+    {{if .C.Unplaced}}<h2 title="Employees whose title code is not on the chart">Not on the chart</h2>
+    {{range .C.Unplaced}}<div class="item" data-id="" data-q="{{lower .Name}} {{lower .Code}}"><span class="name">{{.Name}}</span><span class="code">{{.Code}}</span></div>
+    {{end}}{{end}}
   </div>
   <footer>Generated from {{.C.Source}} &middot; sheet &ldquo;{{.C.Sheet}}&rdquo; &middot; orgchart2html {{.C.Version}}</footer>
 </aside>
 
 <main id="view">
   <div id="sizer">
-    <div id="canvas" style="width:{{px .C.Width}}px;height:{{px .C.Height}}px">
-      {{range .C.Fills}}<div class="fill" style="{{fillCSS .}}"></div>
+    {{range $vi, $v := .C.Views}}
+    <div class="canvas" id="canvas-{{$v.Key}}" data-w="{{px $v.Width}}" data-h="{{px $v.Height}}" style="width:{{px $v.Width}}px;height:{{px $v.Height}}px{{if $vi}};display:none{{end}}">
+      {{range $v.Fills}}<div class="fill" style="{{fillCSS .}}"></div>
       {{end}}
-      <svg class="lines" width="{{px .C.Width}}" height="{{px .C.Height}}" viewBox="0 0 {{px .C.Width}} {{px .C.Height}}">
-        <defs><marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="context-stroke"/></marker></defs>
-        {{range .C.Lines}}<line x1="{{px .X1}}" y1="{{px .Y1}}" x2="{{px .X2}}" y2="{{px .Y2}}" stroke="{{.Color}}" stroke-width="{{px .Width}}" stroke-linecap="square"{{if .Dashed}} stroke-dasharray="6 4"{{end}}{{if .ArrowStart}} marker-start="url(#arrow)"{{end}}{{if .ArrowEnd}} marker-end="url(#arrow)"{{end}}/>
+      <svg class="lines" width="{{px $v.Width}}" height="{{px $v.Height}}" viewBox="0 0 {{px $v.Width}} {{px $v.Height}}">
+        <defs><marker id="arrow-{{$v.Key}}" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="context-stroke"/></marker></defs>
+        {{range $v.Lines}}<line x1="{{px .X1}}" y1="{{px .Y1}}" x2="{{px .X2}}" y2="{{px .Y2}}" stroke="{{.Color}}" stroke-width="{{px .Width}}" stroke-linecap="square"{{if .Dashed}} stroke-dasharray="6 4"{{end}}{{if .ArrowStart}} marker-start="url(#arrow-{{$v.Key}})"{{end}}{{if .ArrowEnd}} marker-end="url(#arrow-{{$v.Key}})"{{end}}/>
         {{end}}
       </svg>
-      {{range .C.Boxes}}{{if .Link}}<a class="cell{{if .IsPos}} pos{{end}}" id="{{.ID}}" href="{{.Link}}" target="_blank" rel="noopener" title="Open job description: {{oneLine .Text}}" data-q="{{lower (oneLine .Text)}}" style="{{boxCSS .}}">{{.Text}}</a>{{else}}<div class="cell{{if .IsPos}} pos{{end}}" id="{{.ID}}" data-q="{{lower (oneLine .Text)}}" style="{{boxCSS .}}">{{.Text}}</div>{{end}}
+      {{range $v.Boxes}}{{if .Link}}<a class="cell{{if .IsPos}} pos{{end}}" id="{{.ID}}" href="{{.Link}}" target="_blank" rel="noopener" title="Open job description: {{oneLine .Text}}" data-q="{{lower (oneLine .Text)}}" style="{{boxCSS .}}">{{.Text}}</a>{{else}}<div class="cell{{if .IsPos}} pos{{end}}" id="{{.ID}}" data-q="{{lower (oneLine .Text)}}" style="{{boxCSS .}}">{{.Text}}</div>{{end}}
+      {{end}}
+      {{range $v.Emps}}<div class="cell emp{{if .Vacant}} vacant{{else}} pos{{end}}" id="{{.ID}}" title="{{.Tip}}" data-q="{{.Q}}" style="{{empCSS .}}">{{.Name}}</div>
       {{end}}
     </div>
+    {{end}}
   </div>
 </main>
 
 <script>
 (function () {
-  var W = {{.C.Width}}, H = {{.C.Height}}, z = 1;
+  var W = 1, H = 1, z = 1, cur = 'chart';
   var view = document.getElementById('view'), sizer = document.getElementById('sizer'),
-      canvas = document.getElementById('canvas'), zval = document.getElementById('zval');
+      canvas = document.getElementById('canvas-chart'), zval = document.getElementById('zval');
 
   function apply(keepCenter) {
     var cx = (view.scrollLeft + view.clientWidth / 2) / (sizer.offsetWidth || 1),
@@ -124,6 +144,28 @@
       view.scrollTop = cy * sizer.offsetHeight - view.clientHeight / 2;
     }
   }
+  var canvases = Array.prototype.slice.call(document.querySelectorAll('.canvas'));
+  function useView(key, keepZoom) {
+    var el = document.getElementById('canvas-' + key) || canvases[0];
+    canvases.forEach(function (c) { c.style.display = c === el ? '' : 'none'; });
+    canvas = el; cur = el.id.replace('canvas-', '');
+    W = parseFloat(el.dataset.w); H = parseFloat(el.dataset.h);
+    document.body.className = document.body.className.replace(/\bview-\S+/g, '').trim() + ' view-' + cur;
+    Array.prototype.forEach.call(document.querySelectorAll('#views button'), function (b) { b.classList.toggle('on', b.dataset.view === cur); });
+    try { localStorage.setItem('oc-view', cur); } catch (e) {}
+    if (keepZoom) apply(false);
+  }
+  var vb = document.getElementById('views');
+  if (vb) vb.addEventListener('click', function (e) {
+    var b = e.target.closest('button'); if (!b) return;
+    var top = view.scrollTop / Math.max(1, sizer.offsetHeight);
+    useView(b.dataset.view, true);
+    view.scrollTop = top * sizer.offsetHeight;
+    search();
+  });
+  var start = 'chart';
+  try { start = localStorage.getItem('oc-view') || 'chart'; } catch (e) {}
+  useView(start, false);
   function setZoom(nz) { z = Math.min(3, Math.max(0.15, nz)); apply(true); }
   function fitWidth() { return Math.max(0.15, Math.min(1.5, (view.clientWidth - 48) / W)); }
   function fit() { z = fitWidth(); apply(false); view.scrollTo(0, 0); }
@@ -131,7 +173,7 @@
   function home() {
     z = Math.max(fitWidth(), 0.7);
     apply(false);
-    var top = document.querySelector('.cell.pos'), cx = top ? top.offsetLeft + top.offsetWidth / 2 : W / 2;
+    var top = canvas.querySelector('.cell.pos'), cx = top ? top.offsetLeft + top.offsetWidth / 2 : W / 2;
     view.scrollTo(cx * z + 24 - view.clientWidth / 2, 0);
   }
 
@@ -176,8 +218,14 @@
   window.addEventListener('mouseup', function () { drag = null; view.classList.remove('dragging'); });
 
   // jump to a box
+  function focusEl(el) {
+    var x = (el.offsetLeft + el.offsetWidth / 2) * z + 24, y = (el.offsetTop + el.offsetHeight / 2) * z + 24;
+    view.scrollTo({ left: x - view.clientWidth / 2, top: y - view.clientHeight / 2, behavior: 'smooth' });
+    el.classList.remove('flash'); void el.offsetWidth; el.classList.add('flash');
+  }
   function show(id) {
-    var el = document.getElementById(id);
+    if (!id) return;
+    var el = document.getElementById((cur === 'chart' ? '' : 'e') + id);
     if (!el) return;
     var x = (el.offsetLeft + el.offsetWidth / 2) * z + 24, y = (el.offsetTop + el.offsetHeight / 2) * z + 24;
     view.scrollTo({ left: x - view.clientWidth / 2, top: y - view.clientHeight / 2, behavior: 'smooth' });
@@ -194,10 +242,11 @@
   var q = document.getElementById('q'), count = document.getElementById('count');
   var items = Array.prototype.slice.call(document.querySelectorAll('.item'));
   var cells = Array.prototype.slice.call(document.querySelectorAll('.cell.pos'));
+  cells.forEach(function (c) { if (!c.dataset.q) c.dataset.q = ''; });
   var heads = Array.prototype.slice.call(document.querySelectorAll('.list h2'));
   function search() {
     var s = q.value.trim().toLowerCase(), n = 0;
-    canvas.classList.toggle('searching', !!s);
+    canvases.forEach(function (c) { c.classList.toggle('searching', !!s); });
     cells.forEach(function (c) { c.classList.toggle('hit', !!s && c.dataset.q.indexOf(s) >= 0); });
     items.forEach(function (it) { var m = !s || it.dataset.q.indexOf(s) >= 0; it.classList.toggle('hidden', !m); if (m) n++; });
     heads.forEach(function (h) {
@@ -209,7 +258,11 @@
   }
   q.addEventListener('input', search);
   q.addEventListener('keydown', function (e) {
-    if (e.key === 'Enter') { var f = items.filter(function (i) { return !i.classList.contains('hidden'); })[0]; if (f) show(f.dataset.id); }
+    if (e.key === 'Enter') {
+      var hit = canvas.querySelector('.cell.hit');
+      if (hit) { focusEl(hit); return; }
+      var f = items.filter(function (i) { return !i.classList.contains('hidden') && i.dataset.id; })[0]; if (f) show(f.dataset.id);
+    }
     if (e.key === 'Escape') { q.value = ''; search(); }
   });
   document.addEventListener('keydown', function (e) {

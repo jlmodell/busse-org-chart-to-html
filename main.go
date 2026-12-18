@@ -27,7 +27,7 @@ import (
 
 var version = "dev"
 
-const defaultBase = "http://128.1.1.64:8090/"
+const defaultBase = "https://jd.bhd-ny.com/"
 
 func main() {
 	sheetName := flag.String("sheet", "", "worksheet to convert (default: the first sheet)")
@@ -37,9 +37,10 @@ func main() {
 	verify := flag.Bool("verify", true, "check each built link and leave out ones that do not exist (skipped if the server can't be reached)")
 	noOpen := flag.Bool("no-open", false, "do not open the result in the browser")
 	noPause := flag.Bool("no-pause", false, "do not wait for Enter before closing on errors")
+	empCSV := flag.String("employees", "", "employee list .csv (adds an Employees view; matched on the Title Code column)")
 	showVer := flag.Bool("version", false, "print version and exit")
 	flag.Usage = func() {
-		fmt.Fprintf(os.Stderr, "orgchart2html %s\n\nDrag an Excel org chart onto this program, or run:\n  orgchart2html [flags] chart.xlsx\n\nFlags:\n", version)
+		fmt.Fprintf(os.Stderr, "orgchart2html %s\n\nDrag an Excel org chart (and optionally the employee list .csv) onto this program, or run:\n  orgchart2html [flags] chart.xlsx [employees.csv]\n\nFlags:\n", version)
 		flag.PrintDefaults()
 	}
 	flag.Parse()
@@ -48,18 +49,32 @@ func main() {
 		return
 	}
 
-	in := flag.Arg(0)
+	in, csvPath := "", *empCSV
+	for _, a := range flag.Args() {
+		switch strings.ToLower(filepath.Ext(a)) {
+		case ".csv", ".txt":
+			csvPath = a
+		default:
+			in = a
+		}
+	}
 	if in == "" {
 		flag.Usage()
 		fmt.Print("\nPath to the .xlsx file (or drag it here) and press Enter: ")
-		line, _ := bufio.NewReader(os.Stdin).ReadString('\n')
+		rd := bufio.NewReader(os.Stdin)
+		line, _ := rd.ReadString('\n')
 		in = strings.Trim(strings.TrimSpace(line), `"'`)
 		if in == "" {
 			return
 		}
+		if csvPath == "" {
+			fmt.Print("Employee list .csv (optional, press Enter to skip): ")
+			line, _ = rd.ReadString('\n')
+			csvPath = strings.Trim(strings.TrimSpace(line), `"'`)
+		}
 	}
 
-	opts := options{SheetName: *sheetName, Base: *base, KeepLinks: *keep, Verify: *verify}
+	opts := options{Employees: csvPath, SheetName: *sheetName, Base: *base, KeepLinks: *keep, Verify: *verify}
 	outPath, warnings, err := convert(in, *out, opts)
 	for _, w := range warnings {
 		fmt.Println("warning:", w)
@@ -79,6 +94,7 @@ func main() {
 }
 
 type options struct {
+	Employees string
 	SheetName string
 	Base      string
 	KeepLinks bool
@@ -112,6 +128,10 @@ type chart struct {
 	Built    string
 	Version  string
 	Warnings []string
+	Views    []view
+	Unplaced []employee
+	ByCode   map[string][]employee
+	EmpCount int
 }
 
 type renderedLine struct {
@@ -447,6 +467,19 @@ func convert(in, outPath string, opts options) (string, []string, error) {
 	for _, b := range ch.Boxes {
 		if b.Code == "" && strings.HasSuffix(strings.TrimSpace(b.Text), ")") && b.Link == "" {
 			warnings = append(warnings, fmt.Sprintf("no link for %q (no job code with a number)", oneLine(b.Text)))
+		}
+	}
+	ch.Views = []view{{Key: "chart", Label: "Positions", Width: ch.Width, Height: ch.Height, Fills: ch.Fills, Boxes: ch.Boxes, Lines: ch.Lines}}
+	if opts.Employees != "" {
+		emps, err := readEmployees(opts.Employees)
+		if err != nil {
+			return "", warnings, err
+		}
+		ev, unplaced, byCode := employeeView(ch, emps)
+		ch.Views = append(ch.Views, ev)
+		ch.Unplaced, ch.ByCode, ch.EmpCount = unplaced, byCode, len(emps)
+		for _, e := range unplaced {
+			warnings = append(warnings, fmt.Sprintf("employee %s has title code %q, which is not on the chart", e.Name(), e.Code))
 		}
 	}
 	ch.Warnings = warnings

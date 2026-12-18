@@ -12,14 +12,26 @@ The page redraws the sheet as it looks in Excel: boxes, tier bands, colors and t
 ## Use
 
 1. Download `orgchart2html.exe` from the [latest release](../../releases/latest).
-2. Drag the org chart `.xlsx` onto `orgchart2html.exe`.
+2. Drag the org chart `.xlsx` onto `orgchart2html.exe` (add the employee list `.csv` to the drag for the Employees view).
 3. The `.html` file is written next to the `.xlsx` and opens in your browser.
 
 Windows SmartScreen may warn about an unsigned program the first time. Choose **More info → Run anyway**.
 
+## Employees view
+
+Drag the org chart `.xlsx` and the employee list `.csv` onto the .exe together, or use `-employees list.csv`. The page then gets a **Positions | Employees** switch.
+
+- Employees are matched to positions by the **Title Code** column (column D if there is no such header).
+- In the Employees view each position box has its people stacked under it, sorted by last name, in boxes that carry the tier's color. Everything below moves down to make room, and the reporting lines stretch to match.
+- A position with nobody listed shows a dashed **Vacant** box.
+- Employees whose code is not on the chart are listed under **Not on the chart** in the side list and reported in the console.
+- Search finds employees by name in both views.
+
+Without a .csv the page has only the chart, as before. The .csv is read as UTF-8 or Windows-1252, as Excel saves it.
+
 ## Links
 
-Boxes whose text ends in a job code, such as `(QA16)`, link to `<base><CODE>.pdf`. The default base is `http://128.1.1.64:8090/`, the Web Station site that serves the `CODE.pdf` copies of the controlled job descriptions.
+Boxes whose text ends in a job code, such as `(QA16)`, link to `<base><CODE>.pdf`. The default base is `https://jd.bhd-ny.com/`, the Web Station site that serves the `CODE.pdf` copies of the controlled job descriptions.
 
 When the server can be reached, each link is checked first. Positions without a PDF get no link, are marked "no JD" in the list, and are reported in the console. Off the network the check is skipped and every link is kept.
 
@@ -30,7 +42,8 @@ orgchart2html [flags] chart.xlsx
 
   -sheet NAME     worksheet to convert (default: the first sheet)
   -o PATH         output file (default: chart.html next to the .xlsx)
-  -base URL       job description URL base (default http://128.1.1.64:8090/)
+  -base URL       job description URL base (default https://jd.bhd-ny.com/)
+  -employees CSV  employee list; adds an Employees view (also: drag both files onto the .exe)
   -keep-links     use the hyperlinks stored in the workbook instead of -base
   -verify=false   don't check links against the server
   -no-open        don't open the result in the browser
@@ -38,10 +51,10 @@ orgchart2html [flags] chart.xlsx
   -version        print the version
 ```
 
-Example, using the hostname instead of the IP:
+Example, office-network-only links by IP:
 
 ```
-orgchart2html -base https://jd.bhd-ny.com/ "Busse_Organizational_Chart_2027.xlsx"
+orgchart2html -base http://128.1.1.64:8090/ "Busse_Organizational_Chart_2027.xlsx" "Busse_Employee_List.csv"
 ```
 
 ## Layout rules the tool relies on
