@@ -313,13 +313,10 @@ func employeeView(ch *chart, emps []employee) (view, []employee, map[string][]em
 				limit(o.X, o.W, st, st+empTop+float64(c)*(empH+empGap), true)
 			}
 		}
-		w := min(max(b.W, empMax), right-left)
-		w = max(w, b.W-4)
-		x := b.X + b.W/2 - w/2
-		x = max(x, min(left, b.X+2))
-		if x+w > max(right, b.X+b.W-2) {
-			x = max(right, b.X+b.W-2) - w
-		}
+		// same width as the position box (capped for very wide boxes), centred under it
+		w := min(b.W, empMax)
+		x := b.X + (b.W-w)/2
+		_, _ = left, right
 		y := nb.Y + nb.H + empTop
 		accent := b.Style.Fill
 		list := byCode[b.Code]
