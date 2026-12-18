@@ -162,6 +162,7 @@ type view struct {
 	Boxes      []box
 	Lines      []renderedLine
 	Emps       []empBox
+	EmpWidth   float64
 }
 
 // employeeView builds a copy of the chart with each position's employees
@@ -272,6 +273,38 @@ func employeeView(ch *chart, emps []employee) (view, []employee, map[string][]em
 	for i, b := range ch.Boxes {
 		moved[i] = moveRect(b)
 	}
+	// One width for every employee box on the chart: as wide as possible (up
+	// to empMax) without any stack reaching a neighbouring stack or box.
+	stackSpan := func(i int) (cx, top, bottom float64) {
+		b, nb := ch.Boxes[i], moved[i]
+		top = nb.Y + nb.H
+		return b.X + b.W/2, top, top + empTop + float64(count(i))*(empH+empGap)
+	}
+	uniform := empMax
+	for i := range ch.Boxes {
+		if count(i) == 0 {
+			continue
+		}
+		cx, top, bottom := stackSpan(i)
+		for j, o := range moved {
+			if j == i {
+				continue
+			}
+			// a box beside the stack
+			if o.Y < bottom && o.Y+o.H > top && (o.X >= cx || o.X+o.W <= cx) {
+				gap := min(abs(o.X-cx), abs(o.X+o.W-cx))
+				uniform = min(uniform, 2*(gap-4))
+			}
+			// another stack beside it
+			if count(j) > 0 {
+				cj, tj, bj := stackSpan(j)
+				if tj < bottom && bj > top && cj != cx {
+					uniform = min(uniform, abs(cj-cx)-4)
+				}
+			}
+		}
+	}
+	uniform = max(uniform, 40)
 	n := 0
 	for i, b := range ch.Boxes {
 		nb := moved[i]
@@ -313,8 +346,7 @@ func employeeView(ch *chart, emps []employee) (view, []employee, map[string][]em
 				limit(o.X, o.W, st, st+empTop+float64(c)*(empH+empGap), true)
 			}
 		}
-		// same width as the position box (capped for very wide boxes), centred under it
-		w := min(b.W, empMax)
+		w := uniform
 		x := b.X + (b.W-w)/2
 		_, _ = left, right
 		y := nb.Y + nb.H + empTop
@@ -353,7 +385,15 @@ func employeeView(ch *chart, emps []employee) (view, []employee, map[string][]em
 		}
 	}
 	v.Height = ch.Height + shift(ch.Height+1)
+	v.EmpWidth = uniform
 	return v, unplaced, byCode
+}
+
+func abs(f float64) float64 {
+	if f < 0 {
+		return -f
+	}
+	return f
 }
 
 func round1(f float64) float64 { return float64(int(f*10+0.5)) / 10 }
