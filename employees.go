@@ -106,7 +106,8 @@ func readEmployees(path string) ([]employee, error) {
 const (
 	empH   = 20.0
 	empGap = 3.0
-	empTop = 6.0
+	empTop = 10.0  // space between a position box and its first employee
+	empPad = 14.0  // space after the last employee, before whatever is below
 	empMax = 150.0 // widest an employee box may grow
 )
 
@@ -184,7 +185,7 @@ func employeeView(ch *chart, emps []employee) (view, []employee, map[string][]em
 	for i, b := range ch.Boxes {
 		if n := count(i); n > 0 {
 			bottom := round1(b.Y + b.H)
-			need := empTop + float64(n)*(empH+empGap)
+			need := empTop + float64(n)*(empH+empGap) + empPad
 			extra[bottom] = max(extra[bottom], need)
 		}
 	}
@@ -225,34 +226,57 @@ func employeeView(ch *chart, emps []employee) (view, []employee, map[string][]em
 		}
 		v.Lines = append(v.Lines, l)
 	}
+	moved := make([]box, len(ch.Boxes))
+	for i, b := range ch.Boxes {
+		moved[i] = moveRect(b)
+	}
 	n := 0
 	for i, b := range ch.Boxes {
-		nb := moveRect(b)
+		nb := moved[i]
 		nb.ID = "e" + b.ID
 		v.Boxes = append(v.Boxes, nb)
 		cnt := count(i)
 		if cnt == 0 {
 			continue
 		}
-		// width: at least the box, up to empMax, without crossing a neighbour in the same row
+		top := nb.Y + nb.H
+		bottom := top + empTop + float64(cnt)*(empH+empGap)
 		left, right := 0.0, ch.Width
-		for j, o := range ch.Boxes {
-			if j == i || !o.IsPos || round1(o.Y+o.H) != round1(b.Y+b.H) {
+		limit := func(oX, oW, oTop, oBottom float64, share bool) {
+			if oTop >= bottom || oBottom <= top {
+				return
+			}
+			if oX+oW <= b.X+0.5 {
+				if share { // split the gap with a neighbouring stack
+					left = max(left, (oX+oW+b.X)/2+2)
+				} else {
+					left = max(left, oX+oW+4)
+				}
+			}
+			if oX >= b.X+b.W-0.5 {
+				if share {
+					right = min(right, (b.X+b.W+oX)/2-2)
+				} else {
+					right = min(right, oX-4)
+				}
+			}
+		}
+		for j, o := range moved {
+			if j == i {
 				continue
 			}
-			if o.X+o.W <= b.X+0.5 {
-				left = max(left, o.X+o.W+3)
-			}
-			if o.X >= b.X+b.W-0.5 {
-				right = min(right, o.X-3)
+			limit(o.X, o.W, o.Y, o.Y+o.H, false)
+			if c := count(j); c > 0 {
+				st := o.Y + o.H
+				limit(o.X, o.W, st, st+empTop+float64(c)*(empH+empGap), true)
 			}
 		}
 		w := min(max(b.W, empMax), right-left)
-		w = max(w, b.W)
+		w = max(w, b.W-4)
 		x := b.X + b.W/2 - w/2
-		x = max(x, min(left, b.X))
-		if x+w > max(right, b.X+b.W) {
-			x = max(right, b.X+b.W) - w
+		x = max(x, min(left, b.X+2))
+		if x+w > max(right, b.X+b.W-2) {
+			x = max(right, b.X+b.W-2) - w
 		}
 		y := nb.Y + nb.H + empTop
 		accent := b.Style.Fill
