@@ -12,15 +12,41 @@ import (
 
 type employee struct {
 	ID, First, Last, Code, Title, Dept string
-	// a second position the person also holds ("title code 2"); for an entry
-	// placed under that second position, Code/Title and Code2/Title2 are swapped
-	Code2, Title2 string
-	Secondary     bool
+	// Extra: further positions the person holds (title code 2, 3, …).
+	Extra []role
+	// For an entry placed on the chart: Rank is 0 under the main role and
+	// 2, 3, … under an extra role (Code/Title are then that role's), and
+	// Other lists the person's remaining roles for the hover text.
+	Rank  int
+	Other []role
+}
+
+type role struct{ Code, Title string }
+
+func (r role) String() string { return strings.TrimSpace(r.Code + " " + r.Title) }
+
+func ordinal(n int) string {
+	switch n {
+	case 2:
+		return "2nd"
+	case 3:
+		return "3rd"
+	}
+	return fmt.Sprintf("%dth", n)
+}
+
+func (e employee) Secondary() bool { return e.Rank > 1 }
+
+func (e employee) RankLabel() string {
+	if e.Rank > 1 {
+		return ordinal(e.Rank)
+	}
+	return ""
 }
 
 func (e employee) Label() string {
-	if e.Secondary {
-		return e.Name() + " (2nd)"
+	if e.Rank > 1 {
+		return e.Name() + " (" + ordinal(e.Rank) + ")"
 	}
 	return e.Name()
 }
@@ -77,33 +103,44 @@ func readEmployees(path string) ([]employee, error) {
 	if len(rows) < 2 {
 		return nil, fmt.Errorf("%s has no employee rows", path)
 	}
-	col := map[string]int{"id": -1, "last": -1, "first": -1, "code": -1, "code2": -1, "title": -1, "title2": -1, "dept": -1}
-	set := func(k, k2 string, i int) {
+	col := map[string]int{"id": -1, "last": -1, "first": -1, "code": -1, "title": -1, "dept": -1}
+	var codeCols, titleCols []int // in column order: 1st, 2nd, 3rd …
+	set := func(k string, i int) {
 		if col[k] < 0 {
 			col[k] = i
-		} else if k2 != "" && col[k2] < 0 {
-			col[k2] = i
 		}
 	}
 	for i, h := range rows[0] {
 		h = strings.ToLower(strings.TrimSpace(strings.ReplaceAll(h, "_", " ")))
 		switch {
 		case strings.Contains(h, "code"):
-			set("code", "code2", i)
+			codeCols = append(codeCols, i)
 		case strings.Contains(h, "title"):
-			set("title", "title2", i)
+			titleCols = append(titleCols, i)
 		case h == "id" || strings.HasPrefix(h, "id") || strings.HasSuffix(h, " id") || strings.Contains(h, "id#"):
-			set("id", "", i)
+			set("id", i)
 		case strings.Contains(h, "last"):
-			set("last", "", i)
+			set("last", i)
 		case strings.Contains(h, "first"):
-			set("first", "", i)
+			set("first", i)
 		case strings.HasPrefix(h, "dep"):
-			set("dept", "", i)
+			set("dept", i)
 		}
+	}
+	if len(codeCols) > 0 {
+		col["code"] = codeCols[0]
+	}
+	if len(titleCols) > 0 {
+		col["title"] = titleCols[0]
 	}
 	if col["code"] < 0 {
 		col["code"] = 3 // column D
+	}
+	at := func(row []string, i int) string {
+		if i < 0 || i >= len(row) {
+			return ""
+		}
+		return strings.TrimSpace(row[i])
 	}
 	get := func(row []string, k string) string {
 		i := col[k]
@@ -119,11 +156,20 @@ func readEmployees(path string) ([]employee, error) {
 			Code:  strings.ToUpper(strings.ReplaceAll(get(row, "code"), " ", "")),
 			Title: oneLine(get(row, "title")), Dept: get(row, "dept"),
 		}
-		if c2 := strings.ToUpper(strings.ReplaceAll(get(row, "code2"), " ", "")); validCode(c2) && c2 != e.Code {
-			e.Code2 = c2
-			if t2 := oneLine(get(row, "title2")); validCode(t2) {
-				e.Title2 = t2
+		seen := map[string]bool{e.Code: true}
+		for k := 1; k < len(codeCols); k++ {
+			c := strings.ToUpper(strings.ReplaceAll(at(row, codeCols[k]), " ", ""))
+			if !validCode(c) || seen[c] {
+				continue
 			}
+			seen[c] = true
+			r := role{Code: c}
+			if k < len(titleCols) {
+				if t := oneLine(at(row, titleCols[k])); validCode(t) {
+					r.Title = t
+				}
+			}
+			e.Extra = append(e.Extra, r)
 		}
 		if e.Name() == "" {
 			continue
@@ -149,7 +195,7 @@ type empBox struct {
 	Tip        string
 	Accent     string
 	Vacant     bool
-	Second     bool
+	Rank       string // "2nd", "3rd" … for an extra role
 	ID         string
 	Q          string
 }
@@ -171,18 +217,26 @@ type view struct {
 func employeeView(ch *chart, emps []employee) (view, []employee, map[string][]employee) {
 	byCode := map[string][]employee{}
 	for _, e := range emps {
-		byCode[e.Code] = append(byCode[e.Code], e)
-		if e.Code2 != "" {
-			s := e
-			s.Secondary = true
-			s.Code, s.Title, s.Code2, s.Title2 = e.Code2, e.Title2, e.Code, e.Title
-			byCode[s.Code] = append(byCode[s.Code], s)
+		main := role{e.Code, e.Title}
+		p := e
+		p.Other = e.Extra
+		byCode[e.Code] = append(byCode[e.Code], p)
+		for k, r := range e.Extra {
+			x := e
+			x.Code, x.Title, x.Rank = r.Code, r.Title, k+2
+			x.Other = []role{main}
+			for j, o := range e.Extra {
+				if j != k {
+					x.Other = append(x.Other, o)
+				}
+			}
+			byCode[r.Code] = append(byCode[r.Code], x)
 		}
 	}
 	for _, list := range byCode {
 		sort.SliceStable(list, func(i, j int) bool {
-			if list[i].Secondary != list[j].Secondary {
-				return !list[i].Secondary // people holding it as their main role first
+			if list[i].Rank != list[j].Rank {
+				return list[i].Rank < list[j].Rank // main-role holders first, then 2nd, 3rd …
 			}
 			if list[i].Last != list[j].Last {
 				return strings.ToLower(list[i].Last) < strings.ToLower(list[j].Last)
@@ -386,21 +440,25 @@ func employeeView(ch *chart, emps []employee) (view, []employee, map[string][]em
 			if e.Title != "" {
 				tip += " " + e.Title
 			}
-			if e.Code2 != "" {
-				if e.Secondary {
-					tip += " (second role; main role " + e.Code2
+			if len(e.Other) > 0 {
+				var others []string
+				for _, o := range e.Other {
+					others = append(others, o.String())
+				}
+				if e.Rank > 1 {
+					tip += " (" + ordinal(e.Rank) + " role; main role " + others[0]
+					if len(others) > 1 {
+						tip += "; also " + strings.Join(others[1:], ", ")
+					}
+					tip += ")"
 				} else {
-					tip += " (also " + e.Code2
+					tip += " (also " + strings.Join(others, ", ") + ")"
 				}
-				if e.Title2 != "" {
-					tip += " " + e.Title2
-				}
-				tip += ")"
 			}
 			if e.Dept != "" {
 				tip += " · Dept " + e.Dept
 			}
-			v.Emps = append(v.Emps, empBox{X: x, Y: y, W: w, H: empH, Name: e.Name(), Tip: tip, Accent: accent, Second: e.Secondary, ID: fmt.Sprintf("m%d", n), Q: strings.ToLower(e.Name() + " " + e.Code)})
+			v.Emps = append(v.Emps, empBox{X: x, Y: y, W: w, H: empH, Name: e.Name(), Tip: tip, Accent: accent, Rank: e.RankLabel(), ID: fmt.Sprintf("m%d", n), Q: strings.ToLower(e.Name() + " " + e.Code + " " + e.Title + " " + oneLine(b.Text))})
 			y += empH + empGap
 		}
 	}

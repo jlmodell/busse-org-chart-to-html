@@ -480,14 +480,14 @@ func convert(in, outPath string, opts options) (string, []string, error) {
 		ch.Views = append(ch.Views, ev)
 		ch.Unplaced, ch.ByCode, ch.EmpCount = unplaced, byCode, len(emps)
 		for _, e := range emps {
-			if e.Code2 != "" {
+			if len(e.Extra) > 0 {
 				ch.SecondCount++
 			}
 		}
 		for _, e := range unplaced {
 			which := "title code"
-			if e.Secondary {
-				which = "second title code"
+			if e.Rank > 1 {
+				which = ordinal(e.Rank) + " title code"
 			}
 			warnings = append(warnings, fmt.Sprintf("employee %s has %s %q, which is not on the chart", e.Name(), which, e.Code))
 		}
